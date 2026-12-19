@@ -2,7 +2,7 @@
 
 **The scouting report your opponent would write about you — before they write it.**
 
-**Live: [mirrordraft.vercel.app](https://mirrordraft.vercel.app)**
+**Live: [mirrordraft.vercel.app](https://mirrordraft.vercel.app)** — landing · the tool itself is at **[/app](https://mirrordraft.vercel.app/app)**
 
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026 — Category 2: LoL Macro Scouting & Draft Management.
 
