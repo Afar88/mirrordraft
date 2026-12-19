@@ -1,5 +1,22 @@
 import { useEffect, useState } from 'react'
 
+function exploitAdvice(e: any, team: string): string {
+  const ch = e.champion || ''
+  const pct = e.rate ? Math.round(e.rate * 100) : 0
+  switch (e.kind) {
+    case 'firstpick':
+      return `Their draft starts with ${ch} in ${pct}% of games — you know their opener before the draft begins. Prep level-1 around it and aim first bans at its best partners.`
+    case 'targetban':
+      return `${ch} is already banned against them ${pct}% of the time — their best weapon is usually gone for free. Spend your bans elsewhere.`
+    case 'early':
+      return `${ch} comes early in their drafts — read the comp by pick 2-3 and counter-ban the pieces that complete it.`
+    case 'late':
+      return `${ch} is their saved counter — never blind-pick the matchup that triggers it.`
+    default:
+      return 'A repeated habit is a free edge — prep the punish.'
+  }
+}
+
 // data source: live API locally, precomputed aggregate JSON when deployed static.
 // only aggregate statistics ship in the static build — never raw match data.
 const slug = (name: string) => name.toLowerCase().replace(/ /g, '-')
@@ -29,6 +46,47 @@ type Report = {
   exposures: Exposure[];
   fearless_collapse: Record<string, { series: number; new_champion_rate: number; avg_comfort_depth: number }>;
   shallow_pools: { player: string; games: number; distinct_champions: number; pool_ratio: number; signal: string; top_picks: string[] }[];
+  ban_habits?: { champion: string; games: number; rate: number }[];
+}
+
+function coachAnswers(report: Report): { q: string; a: string }[] {
+  const out: { q: string; a: string }[] = []
+  const fp = report.first_pick
+  out.push({
+    q: `What is ${report.team}'s opening move?`,
+    a: fp.top_rate >= 0.15
+      ? `${fp.top_first_pick}, ${(fp.top_rate * 100).toFixed(0)}% of the time across ${fp.drafts} drafts. That's a bankable tell — prep around it.`
+      : `No bankable tell — ${fp.distinct} distinct first picks across ${fp.drafts} drafts (most common: ${fp.top_first_pick}, only ${(fp.top_rate * 100).toFixed(0)}%). Their openings are close to random.`
+  })
+  if (report.ban_habits && report.ban_habits.length) {
+    const b = report.ban_habits[0]
+    out.push({
+      q: `What does ${report.team} fear?`,
+      a: `They ban ${b.champion} in ${(b.rate * 100).toFixed(0)}% of their drafts${report.ban_habits.length > 1 ? `, then ${report.ban_habits[1].champion} (${(report.ban_habits[1].rate * 100).toFixed(0)}%)` : ''}. A team's bans are its fears — their preferred comps can't handle these.`
+    })
+  }
+  const tb = report.targeted_bans.most_targeted[0]
+  if (tb) {
+    out.push({
+      q: `What is ${report.team}'s most feared weapon?`,
+      a: `${tb[0]} — opponents spend a ban on it in ${(tb[2] * 100).toFixed(0)}% of games (${tb[1]} times). The whole league has voted: that's the thing they don't want to play against.`
+    })
+  }
+  if (report.shallow_pools.length) {
+    const p = report.shallow_pools[0]
+    out.push({
+      q: `Who collapses first in a long series?`,
+      a: `${p.player} — only ${p.distinct_champions} distinct champions across ${p.games} games. In a fearless series that goes to game 4-5, the pool is empty and the enemy already knows what's left: ${p.top_picks.join(', ')}.`
+    })
+  }
+  const deep = report.fearless_collapse['game5'] || report.fearless_collapse['game4']
+  if (deep) {
+    out.push({
+      q: `How badly does fearless hurt ${report.team}?`,
+      a: `By game ${report.fearless_collapse['game5'] ? '5' : '4'}, the average pick is a player's #${deep.avg_comfort_depth.toFixed(0)} comfort champion — deep into unfamiliar territory. Every long series is a pool-depth test.`
+    })
+  }
+  return out
 }
 type Teams = { teams: { name: string; series: number }[] }
 
@@ -164,7 +222,7 @@ export default function App() {
                     {oppReport.exposures.slice(0, 3).map((e, i) => (
                       <div key={i} className={`exposure ${e.severity}`} style={{ marginBottom: 10, borderLeftColor: 'var(--green)' }}>
                         <div className="exposure-what" style={{ fontSize: 14 }}>{e.what.replace(/against you/g, `against ${oppReport.team}`).replace(/When you pick/g, `When they pick`).replace(/your counter-pick/g, 'their counter-pick')}</div>
-                        <div className="exposure-fix" style={{ background: '#4aa3ff12', color: 'var(--blue)' }}><b>Exploit it:</b> their habit is your edge — prep the punish.</div>
+                        <div className="exposure-fix" style={{ background: '#4aa3ff12', color: 'var(--blue)' }}><b>Exploit it:</b> {exploitAdvice(e, oppReport.team)}</div>
                       </div>
                     ))}
                     {oppReport.shallow_pools.slice(0, 2).map(p => (
@@ -275,7 +333,17 @@ export default function App() {
 
             {deception && deception.dropped_first_picks.length > 0 && (
               <>
-                <div className="section-title">Deception watch — patterns {report.team} just abandoned</div>
+                <div className="section-title">Ask the mirror — the questions coaches actually ask</div>
+            <div className="exposure-grid">
+              {coachAnswers(report).map((qa, i) => (
+                <div key={i} className="exposure" style={{ borderLeftColor: 'var(--blue)' }}>
+                  <div className="exposure-what" style={{ fontSize: 14, color: 'var(--blue)' }}>{qa.q}</div>
+                  <div className="exposure-enemy" style={{ color: 'var(--text)', fontSize: 13.5 }}>{qa.a}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="section-title">Deception watch — patterns {report.team} just abandoned</div>
                 <div className="exposure-grid">
                   {deception.dropped_first_picks.map(d => (
                     <div key={d.champion} className="exposure medium">

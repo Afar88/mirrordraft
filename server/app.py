@@ -40,6 +40,19 @@ def pick_entropy_parts(c: sqlite3.Connection, team: str) -> dict:
     return fp, tb, pp
 
 
+def ban_habits(c: sqlite3.Connection, team: str) -> list:
+    """What the team itself bans most often — a team's bans reveal what it fears."""
+    games = drafts_for_team(c, team)
+    from collections import Counter
+    bc: Counter = Counter()
+    total = 0
+    for g in games:
+        total += 1
+        bc.update(b["champion"] for b in g["my_bans"])
+    return [{"champion": ch, "games": n, "rate": round(n / total, 3)}
+            for ch, n in bc.most_common(8)] if total else []
+
+
 def habits_report(c: sqlite3.Connection, team: str) -> dict:
     fp, tb, pp = pick_entropy_parts(c, team)
     if "error" in fp:
@@ -50,30 +63,40 @@ def habits_report(c: sqlite3.Connection, team: str) -> dict:
                "PATTERNED" if idx > 50 else "TELEGRAPHED")
     # exposure list: things the enemy scouts know
     exposures = []
-    if tb["most_targeted"]:
-        ch, n, rate = tb["most_targeted"][0]
+    if fp["top_rate"] >= 0.15:
+        exposures.append({
+            "severity": "high" if fp["top_rate"] >= 0.25 else "medium",
+            "what": f"Your first pick is {fp['top_first_pick']} in {fp['top_rate']*100:.0f}% of drafts",
+            "enemy_plan": f"They can prep level-1 and invade plans around {fp['top_first_pick']} before the draft even starts",
+            "fix": "First-pick a flex champion for two series straight — make the old scouting reports worthless",
+            "kind": "firstpick", "champion": fp["top_first_pick"], "rate": fp["top_rate"],
+        })
+    for ch, n, rate in tb["most_targeted"][:2]:
         if rate >= 0.15:
             exposures.append({
                 "severity": "high" if rate >= 0.25 else "medium",
                 "what": f"The league bans {ch} against you in {rate*100:.0f}% of games ({n} times)",
-                "enemy_plan": f"They've decided {ch} is your most dangerous weapon — expect it gone",
-                "fix": f"Build a second look that punishes the {ch} ban instead of depending on it",
+                "enemy_plan": f"Respect-bans are free information: opponents have decided {ch} is your most dangerous weapon and will keep spending a ban on it",
+                "fix": f"Bait it: leave {ch} open in scrims on a second look, so when they stop banning it you punish them — or let them keep paying the tax while your real carries go untouched",
+                "kind": "targetban", "champion": ch, "rate": rate,
             })
     early = [(ch, d) for ch, d in pp.items() if d["early_rate"] >= 0.6 and d["games"] >= 8]
     for ch, d in early[:2]:
         exposures.append({
             "severity": "medium",
             "what": f"When you pick {ch}, it comes early — avg slot {d['avg_pick_slot']} over {d['games']} games",
-            "enemy_plan": "Early-pick timing reveals the comp you're building before you build it",
-            "fix": f"Move {ch} later in draft sometimes; first-pick a flex instead",
+            "enemy_plan": f"By pick 2-3 they already know the comp you're building — their remaining bans hit the pieces that complete it",
+            "fix": f"Run {ch} as a late pick for a series. Same champion, broken timing tell — their counter-bans land on nothing",
+            "kind": "early", "champion": ch, "rate": d["early_rate"],
         })
     late = [(ch, d) for ch, d in pp.items() if d["late_rate"] >= 0.6 and d["games"] >= 8]
     for ch, d in late[:1]:
         exposures.append({
             "severity": "low",
-            "what": f"{ch} is always your counter-pick — slot {d['avg_pick_slot']} avg",
-            "enemy_plan": "They know you save it for last and can bait it",
-            "fix": "Occasionally blind-pick it to break the timing tell",
+            "what": f"{ch} is your saved counter-pick — slot {d['avg_pick_slot']} avg over {d['games']} games",
+            "enemy_plan": "They know you hold it for last, so they can bait the matchup that triggers it and prep the answer",
+            "fix": "Blind-pick it once early — the scout report says it never happens, and wrong-footed enemies draft badly",
+            "kind": "late", "champion": ch, "rate": d["late_rate"],
         })
     return {
         "team": team,
@@ -86,6 +109,7 @@ def habits_report(c: sqlite3.Connection, team: str) -> dict:
         "exposures": exposures,
         "fearless_collapse": fearless_collapse(c, team),
         "shallow_pools": player_fearless_exposure(c, team),
+        "ban_habits": ban_habits(c, team),
     }
 
 
