@@ -90,15 +90,21 @@ def ban_habit(games: list[dict]) -> dict:
             "entropy": round(entropy([n for _, n in c.most_common(30)]), 3)}
 
 
-def player_pools(conn: sqlite3.Connection, team: str) -> dict:
+def player_pools(conn: sqlite3.Connection, team: str, since: str | None = None) -> dict:
     """Champion pool entropy per player — the fearlessness metric.
 
     Under Fearless Draft rules a shallow pool is a series-losing liability:
     by game 3-4 a predictable player's comfort picks are simply gone.
     """
-    rows = conn.execute(
-        "SELECT name, champion, role, win FROM players WHERE team=? AND champion != ''",
-        (team,)).fetchall()
+    sql = """SELECT p.name, p.champion, p.role,
+                  CASE WHEN p.side = g.winner THEN 1 ELSE 0 END AS win
+           FROM players p JOIN games g ON g.gamekey = p.gamekey
+           WHERE p.team=? AND p.champion != ''"""
+    args: list = [team]
+    if since:
+        sql += " AND g.dt >= ?"
+        args.append(since)
+    rows = conn.execute(sql, args).fetchall()
     per: dict[str, Counter] = defaultdict(Counter)
     wins: dict[str, Counter] = defaultdict(Counter)
     games_played: dict[str, int] = Counter()
@@ -169,12 +175,12 @@ def pick_order_habit(games: list[dict], conn: sqlite3.Connection, team: str) -> 
     return out
 
 
-def comfort_dependency(games: list[dict], conn: sqlite3.Connection, team: str) -> dict:
+def comfort_dependency(games: list[dict], conn: sqlite3.Connection, team: str, since: str | None = None) -> dict:
     """Winrate when the star player's comfort pick is banned away vs available.
 
     The single most exploitable dependency a scout looks for.
     """
-    pools = player_pools(conn, team)
+    pools = player_pools(conn, team, since=since)
     if not pools:
         return {}
     star = max(pools.items(), key=lambda kv: kv[1]["games"] * kv[1]["comfort_rate"])
