@@ -1,10 +1,25 @@
 import { useEffect, useState } from 'react'
 
+// data source: live API locally, precomputed aggregate JSON when deployed static.
+// only aggregate statistics ship in the static build — never raw match data.
+const slug = (name: string) => name.toLowerCase().replace(/ /g, '-')
+async function fetchJSON(path: string, staticPath: string) {
+  try {
+    const r = await fetch(path)
+    if (r.ok) return await r.json()
+    throw new Error('api unavailable')
+  } catch {
+    const r2 = await fetch(staticPath)
+    if (!r2.ok) throw new Error('no data')
+    return r2.json()
+  }
+}
+
 type Exposure = { severity: string; what: string; enemy_plan: string; fix: string }
 type FirstPick = {
   drafts: number; top_first_pick: string; top_rate: number; entropy: number;
   distinct: number; top5: [string, number][];
-  evidence: { champion: string; series: string; game: string; side: string }[]
+  evidence?: { champion: string; series: string; game: string; side: string }[]
 }
 type Report = {
   team: string; unpredictability_index: number; verdict: string; drafts_analyzed: number;
@@ -56,20 +71,31 @@ function Slots({ avg }: { avg: number }) {
 export default function App() {
   const [teams, setTeams] = useState<{ name: string; series: number }[]>([])
   const [team, setTeam] = useState('Cloud9 Kia')
+  const [opp, setOpp] = useState('')
+  const [mode, setMode] = useState<'mirror' | 'h2h'>('mirror')
   const [report, setReport] = useState<Report | null>(null)
+  const [oppReport, setOppReport] = useState<Report | null>(null)
+  const [deception, setDeception] = useState<{ dropped_first_picks: { champion: string; baseline_first_picks: number; signal: string }[] } | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch('/api/teams').then(r => r.json()).then((d: Teams) => setTeams(d.teams)).catch(() => {})
+    fetchJSON('/api/teams', '/data/teams.json').then((d: Teams) => setTeams(d.teams)).catch(() => {})
   }, [])
 
   useEffect(() => {
     setLoading(true)
-    fetch(`/api/mirror/${encodeURIComponent(team)}`)
-      .then(r => r.json())
+    fetchJSON(`/api/mirror/${encodeURIComponent(team)}`, `/data/mirror-${slug(team)}.json`)
       .then(d => { setReport(d); setLoading(false) })
       .catch(() => setLoading(false))
+    fetchJSON(`/api/deception/${encodeURIComponent(team)}`, `/data/deception-${slug(team)}.json`)
+      .then(setDeception).catch(() => {})
   }, [team])
+
+  useEffect(() => {
+    if (!opp) { setOppReport(null); return }
+    fetchJSON(`/api/mirror/${encodeURIComponent(opp)}`, `/data/mirror-${slug(opp)}.json`)
+      .then(setOppReport).catch(() => {})
+  }, [opp])
 
   const positions = report
     ? Object.entries(report.pick_positions).sort((a, b) => b[1].games - a[1].games).slice(0, 10)
@@ -82,14 +108,79 @@ export default function App() {
         <div className="brand">Mirror<span>Draft</span></div>
         <div className="tagline">the scouting report your opponent would write about you — before they write it</div>
         <div className="header-right">
+          {mode === 'h2h' && (
+            <select value={opp} onChange={e => setOpp(e.target.value)}>
+              <option value="">choose opponent…</option>
+              {teams.filter(t => t.name !== team && t.series >= 5).map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
+            </select>
+          )}
           <select value={team} onChange={e => setTeam(e.target.value)}>
             {[team, ...teams.map(t => t.name).filter(n => n !== team)].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <select value={mode} onChange={e => setMode(e.target.value as 'mirror' | 'h2h')}>
+            <option value="mirror">self-scout</option>
+            <option value="h2h">series prep</option>
           </select>
         </div>
       </header>
       <main>
         {loading && <div className="loading">Scouting {team} the way their opponents do…</div>}
-        {!loading && report && (
+        {!loading && report && mode === 'h2h' && (
+          <>
+            {!opp && <div className="loading">Choose an opponent above — the series prep writes itself.</div>}
+            {opp && !oppReport && <div className="loading">Scouting {opp}…</div>}
+            {opp && oppReport && (
+              <>
+                <div className="section-title">Series prep — {report.team} vs {oppReport.team}</div>
+                <div className="hero-row">
+                  {[{ r: report, label: 'you' }, { r: oppReport, label: 'them' }].map(({ r, label }) => (
+                    <div key={label} className="gauge-card">
+                      <Gauge value={r.unpredictability_index} />
+                      <div>
+                        <div className="verdict" style={{ fontSize: 20 }}>{r.team}</div>
+                        <div className="verdict-sub">
+                          {label === 'you' ? `${r.verdict} — this is what they see when they scout you`
+                            : `${r.verdict} — this is what you see when you scout them`}
+                          {' '}· {r.drafts_analyzed} drafts
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="section-title">The exchange — what they attack in you vs what you attack in them</div>
+                <div className="exposure-grid">
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--red)', marginBottom: 10 }}>THEIR READ ON YOU</div>
+                    {report.exposures.slice(0, 3).map((e, i) => (
+                      <div key={i} className={`exposure ${e.severity}`} style={{ marginBottom: 10 }}>
+                        <div className="exposure-what" style={{ fontSize: 14 }}>{e.what}</div>
+                        <div className="exposure-fix"><b>Deny it:</b> {e.fix}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--green)', marginBottom: 10 }}>YOUR READ ON THEM</div>
+                    {oppReport.exposures.slice(0, 3).map((e, i) => (
+                      <div key={i} className={`exposure ${e.severity}`} style={{ marginBottom: 10, borderLeftColor: 'var(--green)' }}>
+                        <div className="exposure-what" style={{ fontSize: 14 }}>{e.what.replace(/against you/g, `against ${oppReport.team}`).replace(/When you pick/g, `When they pick`).replace(/your counter-pick/g, 'their counter-pick')}</div>
+                        <div className="exposure-fix" style={{ background: '#4aa3ff12', color: 'var(--blue)' }}><b>Exploit it:</b> their habit is your edge — prep the punish.</div>
+                      </div>
+                    ))}
+                    {oppReport.shallow_pools.slice(0, 2).map(p => (
+                      <div key={p.player} className="exposure high" style={{ marginBottom: 10 }}>
+                        <span className="sev high">fearless target</span>
+                        <div className="exposure-what" style={{ fontSize: 14 }}>{p.player}: {p.signal}</div>
+                        <div className="exposure-fix" style={{ background: '#ff547012', color: 'var(--red)' }}><b>Series plan:</b> drag it to game 4-5 — their pool empties first. Top picks: {p.top_picks.join(', ')}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {!loading && report && mode === 'mirror' && (
           <>
             <div className="hero-row">
               <div className="gauge-card">
@@ -182,18 +273,35 @@ export default function App() {
               </>
             )}
 
-            <div className="evidence">
-              <details>
-                <summary>Evidence: recent drafts where {report.first_pick.top_first_pick} opened</summary>
-                <table className="ev-table">
-                  <tbody>
-                    {report.first_pick.evidence.map((ev, i) => (
-                      <tr key={i}><td>series {ev.series}</td><td>{ev.game}</td><td>{ev.side} side</td><td>{ev.champion}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
-            </div>
+            {deception && deception.dropped_first_picks.length > 0 && (
+              <>
+                <div className="section-title">Deception watch — patterns {report.team} just abandoned</div>
+                <div className="exposure-grid">
+                  {deception.dropped_first_picks.map(d => (
+                    <div key={d.champion} className="exposure medium">
+                      <span className="sev medium">pattern break</span>
+                      <div className="exposure-what">{d.champion}: {d.signal}</div>
+                      <div className="exposure-enemy">If this scan were on your opponent, a dropped pattern means one thing: they know you know. Something new is coming.</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {report.first_pick.evidence && report.first_pick.evidence.length > 0 && (
+              <div className="evidence">
+                <details>
+                  <summary>Evidence: recent drafts where {report.first_pick.top_first_pick} opened</summary>
+                  <table className="ev-table">
+                    <tbody>
+                      {report.first_pick.evidence.map((ev, i) => (
+                        <tr key={i}><td>series {ev.series}</td><td>{ev.game}</td><td>{ev.side} side</td><td>{ev.champion}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              </div>
+            )}
           </>
         )}
         <div className="footer-note">Built on official GRID match data · Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026</div>
