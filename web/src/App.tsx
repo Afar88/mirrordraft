@@ -1,0 +1,168 @@
+import { useEffect, useState } from 'react'
+
+type Exposure = { severity: string; what: string; enemy_plan: string; fix: string }
+type FirstPick = {
+  drafts: number; top_first_pick: string; top_rate: number; entropy: number;
+  distinct: number; top5: [string, number][];
+  evidence: { champion: string; series: string; game: string; side: string }[]
+}
+type Report = {
+  team: string; unpredictability_index: number; verdict: string; drafts_analyzed: number;
+  first_pick: FirstPick;
+  targeted_bans: { games: number; most_targeted: [string, number, number][] };
+  pick_positions: Record<string, { games: number; avg_pick_slot: number; early_rate: number; late_rate: number }>;
+  exposures: Exposure[];
+}
+type Teams = { teams: { name: string; series: number }[] }
+
+const VERDICT_COPY: Record<string, string> = {
+  GHOST: 'Your first-pick patterns are close to random. Enemy scouts have almost nothing on your opening move.',
+  SLIPPERY: 'You mix up your opening picks well. A few habits exist, but nothing a scout can bank on.',
+  PATTERNED: 'Clear habits in your opening picks. A prepared opponent can read your draft before it starts.',
+  TELEGRAPHED: 'Your first picks are highly predictable. Enemy coaches already know how your drafts begin.',
+}
+
+function Gauge({ value }: { value: number }) {
+  const r = 62, c = 2 * Math.PI * r
+  const frac = value / 100
+  const color = value > 85 ? '#3ddc97' : value > 70 ? '#4aa3ff' : value > 50 ? '#ffb454' : '#ff5470'
+  return (
+    <div className="gauge">
+      <svg width="150" height="150">
+        <circle cx="75" cy="75" r={r} fill="none" stroke="#1c2745" strokeWidth="11" />
+        <circle cx="75" cy="75" r={r} fill="none" stroke={color} strokeWidth="11"
+          strokeDasharray={`${frac * c} ${c}`} strokeLinecap="round" />
+      </svg>
+      <div className="gauge-center">
+        <div className="gauge-num" style={{ color }}>{value}</div>
+        <div className="gauge-label">unpredictable</div>
+      </div>
+    </div>
+  )
+}
+
+function Slots({ avg }: { avg: number }) {
+  const active = Math.round(avg)
+  return (
+    <div className="slotbar">
+      {[1, 2, 3, 4, 5].map(i => <div key={i} className={`slot ${i === active ? 'on' : ''}`} />)}
+      <span style={{ fontSize: 12, color: 'var(--dim)', marginLeft: 6 }}>{avg.toFixed(1)}</span>
+    </div>
+  )
+}
+
+export default function App() {
+  const [teams, setTeams] = useState<{ name: string; series: number }[]>([])
+  const [team, setTeam] = useState('Cloud9 Kia')
+  const [report, setReport] = useState<Report | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    fetch('/api/teams').then(r => r.json()).then((d: Teams) => setTeams(d.teams)).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    setLoading(true)
+    fetch(`/api/mirror/${encodeURIComponent(team)}`)
+      .then(r => r.json())
+      .then(d => { setReport(d); setLoading(false) })
+      .catch(() => setLoading(false))
+  }, [team])
+
+  const positions = report
+    ? Object.entries(report.pick_positions).sort((a, b) => b[1].games - a[1].games).slice(0, 10)
+    : []
+
+  return (
+    <>
+      <header>
+        <svg className="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0a0e1a"/><path d="M16 5v22M16 5l9 5v12l-9 5M16 5L7 10v12l9 5" stroke="#4aa3ff" strokeWidth="2" fill="none" strokeLinejoin="round"/></svg>
+        <div className="brand">Mirror<span>Draft</span></div>
+        <div className="tagline">the scouting report your opponent would write about you — before they write it</div>
+        <div className="header-right">
+          <select value={team} onChange={e => setTeam(e.target.value)}>
+            {[team, ...teams.map(t => t.name).filter(n => n !== team)].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      </header>
+      <main>
+        {loading && <div className="loading">Scouting {team} the way their opponents do…</div>}
+        {!loading && report && (
+          <>
+            <div className="hero-row">
+              <div className="gauge-card">
+                <Gauge value={report.unpredictability_index} />
+                <div>
+                  <div className="verdict">{report.verdict}</div>
+                  <div className="verdict-sub">{VERDICT_COPY[report.verdict]}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="stat-strip">
+              <div className="stat"><div className="stat-num">{report.drafts_analyzed}</div><div className="stat-label">pro drafts analyzed</div></div>
+              <div className="stat"><div className="stat-num">{report.first_pick.distinct}</div><div className="stat-label">distinct first picks</div></div>
+              <div className="stat"><div className="stat-num">{report.first_pick.top_first_pick}</div><div className="stat-label">most common opener ({(report.first_pick.top_rate * 100).toFixed(0)}%)</div></div>
+              <div className="stat"><div className="stat-num">{report.targeted_bans.most_targeted[0]?.[0] ?? '—'}</div><div className="stat-label">most banned against you</div></div>
+            </div>
+
+            <div className="section-title">Where you're exposed — what the enemy report already says</div>
+            <div className="exposure-grid">
+              {report.exposures.map((e, i) => (
+                <div key={i} className={`exposure ${e.severity}`}>
+                  <span className={`sev ${e.severity}`}>{e.severity}</span>
+                  <div className="exposure-what">{e.what}</div>
+                  <div className="exposure-enemy">🎯 Enemy plan: {e.enemy_plan}</div>
+                  <div className="exposure-fix"><b>Break the pattern:</b> {e.fix}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="section-title">What the league bans against you — their collective scouting report</div>
+            <div className="ban-row">
+              {report.targeted_bans.most_targeted.slice(0, 6).map(([ch, n, rate]) => (
+                <div key={ch} className="ban-chip">
+                  <div className="ban-champ">{ch}</div>
+                  <div className="ban-rate">{(rate * 100).toFixed(0)}%</div>
+                  <div className="ban-note">{n} bans</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="section-title">Pick-position habits — when in the draft each champion appears</div>
+            <table className="champ-table">
+              <thead><tr><th>Champion</th><th>Games</th><th>Typical slot</th><th>Habit</th></tr></thead>
+              <tbody>
+                {positions.map(([ch, d]) => {
+                  const habit = d.early_rate >= 0.6 ? 'early' : d.late_rate >= 0.6 ? 'late' : 'flex'
+                  return (
+                    <tr key={ch}>
+                      <td className="champ-name">{ch}</td>
+                      <td>{d.games}</td>
+                      <td><Slots avg={d.avg_pick_slot} /></td>
+                      <td><span className={`tag ${habit}`}>{habit === 'early' ? 'early-first tell' : habit === 'late' ? 'saved counter' : 'flex'}</span></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+
+            <div className="evidence">
+              <details>
+                <summary>Evidence: recent drafts where {report.first_pick.top_first_pick} opened</summary>
+                <table className="ev-table">
+                  <tbody>
+                    {report.first_pick.evidence.map((ev, i) => (
+                      <tr key={i}><td>series {ev.series}</td><td>{ev.game}</td><td>{ev.side} side</td><td>{ev.champion}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            </div>
+          </>
+        )}
+        <div className="footer-note">Built on official GRID match data · Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026</div>
+      </main>
+    </>
+  )
+}

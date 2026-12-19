@@ -46,6 +46,8 @@ def extract_drafts(series_id: str) -> list[dict]:
     raw = []
     with zstandard.open(path, "rt", encoding="utf-8") as f:
         for line in f:
+            if "picked-character" not in line and "banned-character" not in line:
+                continue
             env = json.loads(line)
             occurred = env.get("occurredAt", "")
             for ev in env.get("events", []):
@@ -93,32 +95,40 @@ def extract_drafts(series_id: str) -> list[dict]:
     return out
 
 
+def _work(args):
+    sid, meta = args
+    return sid, meta, extract_drafts(sid)
+
+
 def ingest_all(conn: sqlite3.Connection, only_series: set[str] | None = None) -> tuple[int, int]:
     init_grid_tables(conn)
     rows = series_index()
+    todo = []
+    for row in rows:
+        sid = row["series_id"]
+        if only_series and sid not in only_series:
+            continue
+        if conn.execute("SELECT 1 FROM grid_series WHERE series_id=?", (sid,)).fetchone():
+            continue
+        todo.append((sid, row))
+    from multiprocessing import Pool
     n_series = 0
     n_actions = 0
-    with conn:
-        for row in rows:
-            sid = row["series_id"]
-            if only_series and sid not in only_series:
-                continue
-            have = conn.execute("SELECT 1 FROM grid_series WHERE series_id=?", (sid,)).fetchone()
-            if have:
-                continue
-            drafts = extract_drafts(sid)
-            conn.execute(
-                "INSERT OR REPLACE INTO grid_series VALUES(?,?,?,?,?,?)",
-                (sid, row.get("event"), row.get("stage"), row.get("scheduled_start"),
-                 row.get("teams"), row.get("file")))
-            for d in drafts:
+    with Pool(6) as pool:
+        for sid, row, drafts in pool.imap_unordered(_work, todo, chunksize=4):
+            with conn:
                 conn.execute(
+                    "INSERT OR REPLACE INTO grid_series VALUES(?,?,?,?,?,?)",
+                    (sid, row.get("event"), row.get("stage"), row.get("scheduled_start"),
+                     row.get("teams"), row.get("file")))
+                conn.executemany(
                     "INSERT OR REPLACE INTO grid_drafts VALUES(?,?,?,?,?,?,?)",
-                    (sid, d["game_id"], d["seq"], d["action"], d["team_name"], d["side"], d["character"]))
+                    [(sid, d["game_id"], d["seq"], d["action"], d["team_name"], d["side"], d["character"])
+                     for d in drafts])
             n_series += 1
             n_actions += len(drafts)
-            if n_series % 50 == 0:
-                print(f"  {n_series} series ingested, {n_actions} draft actions")
+            if n_series % 100 == 0:
+                print(f"  {n_series}/{len(todo)} series, {n_actions} actions", flush=True)
     return n_series, n_actions
 
 
