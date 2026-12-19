@@ -108,24 +108,94 @@ def targeted_bans(conn: sqlite3.Connection, team_name: str) -> dict:
 
 
 def fearless_collapse(conn: sqlite3.Connection, team_name: str) -> dict:
-    """The fearless-draft signature metric: how does the champion pool narrow
-    as series progress? Compares game-1 pools to game-3+ pools per player."""
-    # requires player-level rows: join rosters meta is outside sqlite, so use
-    # what's available: per-series game-number champion diversity at team level
+    """The fearless-draft signature metric, player-level: as a series goes deeper,
+    which players get forced onto champions they barely play?
+
+    Uses grid_rosters (player-champion per game) joined over game_number within
+    each series. For every player we measure, per game number, how often their
+    champion is one they had not yet played in that series — pool exhaustion —
+    and how deep into their season-wide pool the pick sits (comfort rank).
+    """
     rows = conn.execute(
-        """SELECT series_id, game_id, character FROM grid_drafts
-           WHERE team_name=? AND action='pick' ORDER BY series_id, game_id""",
+        """SELECT series_id, game_number, player_name, character_name
+           FROM grid_rosters WHERE team_name=? ORDER BY series_id, game_number""",
         (team_name,)).fetchall()
-    per_series: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
-    for series_id, game_id, char in rows:
-        per_series[series_id][game_id].append(char)
-    diversity_by_gameno: dict[str, list[int]] = defaultdict(list)
+    if not rows:
+        return {"error": "no roster rows"}
+    # season-wide frequency per player = their comfort ranking
+    season: dict[str, Counter] = defaultdict(Counter)
+    for _s, _g, player, champ in rows:
+        season[player][champ] += 1
+    rank: dict[tuple[str, str], int] = {}
+    for player, c in season.items():
+        for i, (champ, _n) in enumerate(c.most_common()):
+            rank[(player, champ)] = i + 1  # 1 = most-played comfort pick
+
+    # per series: walk games in order, track each player's pool exhaustion
+    per_series: dict[str, list[tuple[int, str, str]]] = defaultdict(list)
+    for series_id, game_number, player, champ in rows:
+        per_series[series_id].append((game_number, player, champ))
+
+    exhaustion: dict[int, list[float]] = defaultdict(list)   # game_no -> fraction of first-time-in-series picks
+    depth: dict[int, list[float]] = defaultdict(list)        # game_no -> avg comfort rank forced
     for series_id, games in per_series.items():
-        ordered = sorted(games.items())
-        seen: set = set()
-        for game_id, picks in ordered:
-            new_picks = [p for p in picks if p not in seen]
-            diversity_by_gameno[game_id].append(len(set(picks)))
-            seen.update(picks)
-    return {g: {"series_count": len(v), "avg_distinct_champs": round(sum(v) / len(v), 2)}
-            for g, v in sorted(diversity_by_gameno.items())}
+        seen: dict[str, set] = defaultdict(set)
+        by_game: dict[int, list[tuple[str, str]]] = defaultdict(list)
+        for game_number, player, champ in sorted(games):
+            by_game[game_number].append((player, champ))
+        for game_number, pcs in sorted(by_game.items()):
+            firsts, total, ranks = 0, 0, []
+            for player, champ in pcs:
+                total += 1
+                if champ not in seen[player]:
+                    firsts += 1
+                seen[player].add(champ)
+                r = rank.get((player, champ))
+                if r:
+                    ranks.append(r)
+            if total:
+                exhaustion[game_number].append(firsts / total)
+            if ranks:
+                depth[game_number].append(sum(ranks) / len(ranks))
+
+    out = {}
+    for g in sorted(set(exhaustion) | set(depth)):
+        out[f"game{g}"] = {
+            "series": len(exhaustion.get(g, [])),
+            "new_champion_rate": round(sum(exhaustion.get(g, [0])) / max(len(exhaustion.get(g, [0])), 1), 3),
+            "avg_comfort_depth": round(sum(depth.get(g, [0])) / max(len(depth.get(g, [0])), 1), 2),
+        }
+    return out
+
+
+def player_fearless_exposure(conn: sqlite3.Connection, team_name: str) -> list[dict]:
+    """Which specific players collapse hardest: compares each player's champion
+    variety in games 1-2 vs games 3+ — the ones with narrow pools get exposed
+    in fearless series, and enemies know it."""
+    rows = conn.execute(
+        """SELECT series_id, game_number, player_name, character_name
+           FROM grid_rosters WHERE team_name=? ORDER BY series_id, game_number""",
+        (team_name,)).fetchall()
+    per_player: dict[str, dict[str, Counter]] = defaultdict(lambda: {"early": Counter(), "late": Counter()})
+    for series_id, game_number, player, champ in rows:
+        bucket = "early" if game_number <= 2 else "late"
+        per_player[player][bucket][champ] += 1
+    out = []
+    for player, buckets in per_player.items():
+        early_games = sum(buckets["early"].values())
+        late_games = sum(buckets["late"].values())
+        if early_games < 8 or late_games < 4:
+            continue
+        season_total = sum(buckets["early"].values()) + sum(buckets["late"].values())
+        distinct = len(set(buckets["early"]) | set(buckets["late"]))
+        # shallow pool = few distinct champions across many games
+        shallow = distinct / season_total if season_total else 1
+        if shallow < 0.45:
+            top = (set(buckets["early"]) | set(buckets["late"]))
+            out.append({
+                "player": player, "games": season_total, "distinct_champions": distinct,
+                "pool_ratio": round(shallow, 2),
+                "signal": f"only {distinct} distinct champions across {season_total} games — by game 3 the pool is empty and the enemy knows exactly what's left",
+                "top_picks": [c for c, _ in (buckets['early'] + buckets['late']).most_common(4)],
+            })
+    return sorted(out, key=lambda x: x["pool_ratio"])

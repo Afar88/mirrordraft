@@ -12,6 +12,8 @@ type Report = {
   targeted_bans: { games: number; most_targeted: [string, number, number][] };
   pick_positions: Record<string, { games: number; avg_pick_slot: number; early_rate: number; late_rate: number }>;
   exposures: Exposure[];
+  fearless_collapse: Record<string, { series: number; new_champion_rate: number; avg_comfort_depth: number }>;
+  shallow_pools: { player: string; games: number; distinct_champions: number; pool_ratio: number; signal: string; top_picks: string[] }[];
 }
 type Teams = { teams: { name: string; series: number }[] }
 
@@ -146,6 +148,39 @@ export default function App() {
                 })}
               </tbody>
             </table>
+
+            <div className="section-title">The fearless collapse — how deep your pool runs as series go long</div>
+            <div className="ban-row">
+              {Object.entries(report.fearless_collapse).filter(([, d]) => d.series >= 3).map(([g, d]) => (
+                <div key={g} className="ban-chip">
+                  <div className="ban-champ">{g.replace('game', 'Game ')}</div>
+                  <div className="ban-rate" style={{ color: d.avg_comfort_depth > 7 ? 'var(--red)' : d.avg_comfort_depth > 6 ? 'var(--amber)' : 'var(--green)' }}>
+                    #{d.avg_comfort_depth.toFixed(1)}
+                  </div>
+                  <div className="ban-note">avg comfort pick depth · {d.series} series</div>
+                </div>
+              ))}
+            </div>
+
+            {report.shallow_pools.length > 0 && (
+              <>
+                <div className="section-title">Shallow pools — who gets exposed in long series</div>
+                <table className="champ-table">
+                  <thead><tr><th>Player</th><th>Games</th><th>Champion pool</th><th>Top picks</th><th>Exposure</th></tr></thead>
+                  <tbody>
+                    {report.shallow_pools.map(p => (
+                      <tr key={p.player}>
+                        <td className="champ-name">{p.player}</td>
+                        <td>{p.games}</td>
+                        <td>{p.distinct_champions} champions</td>
+                        <td style={{ color: 'var(--dim)', fontSize: 13 }}>{p.top_picks.join(', ')}</td>
+                        <td><span className={`tag ${p.pool_ratio < 0.2 ? 'early' : 'late'}`}>{p.pool_ratio < 0.2 ? 'shallow' : 'narrow'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
 
             <div className="evidence">
               <details>

@@ -12,7 +12,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline.gridmetrics import (true_first_pick, targeted_bans,
-                                  pick_position_profile, drafts_for_team)
+                                  pick_position_profile, drafts_for_team,
+                                  fearless_collapse, player_fearless_exposure)
 from pipeline.griddata import DB
 
 app = FastAPI(title="MirrorDraft")
@@ -83,6 +84,8 @@ def habits_report(c: sqlite3.Connection, team: str) -> dict:
         "targeted_bans": tb,
         "pick_positions": pp,
         "exposures": exposures,
+        "fearless_collapse": fearless_collapse(c, team),
+        "shallow_pools": player_fearless_exposure(c, team),
     }
 
 
