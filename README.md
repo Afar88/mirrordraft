@@ -19,6 +19,27 @@ Every scouting tool tells you about the enemy. MirrorDraft inverts the mirror: i
 
 Built on official GRID match data (745 pro series, true draft order). Per the hackathon data license, no raw data ships with the app — the deployed build serves aggregate statistics only.
 
+
+## Judge it in 2 minutes
+
+1. Open **[mirrordraft.vercel.app/app](https://mirrordraft.vercel.app/app)** — Cloud9 Kia's mirror report loads by default (149 real drafts).
+2. Read the top exposure card — every claim is computed from official GRID draft-order data, not a model's say-so.
+3. Switch the mode selector (top right) to **series prep**, pick **FlyQuest** — the exchange view writes itself: their read on you vs your read on them, with fearless-target flags on shallow-pool players.
+4. Scroll to **the fearless collapse** — the killer stat: comfort-pick depth rises from #5.3 in game 1 to #9.0 by game 5 across 745 pro series.
+
+## Run it locally
+
+The live deployment is static and license-safe (aggregates only). The full pipeline requires a local clone of the hackathon GRID data repo (the license forbids redistribution — it is never committed here):
+
+```bash
+git clone <the stl-hackathon-2026-grid-starter repo> ../grid-data   # sparse: lol/ + meta/
+pip install zstandard fastapi uvicorn
+python -m pipeline.griddata    # ingest 745 series (~2 min, parallel)
+python -m pipeline.gridmeta    # meta tables
+uvicorn server.app:app --port 8321
+cd web && npm install && npm run dev   # frontend on :5173, proxying the API
+```
+
 ## Architecture
 
 ```
