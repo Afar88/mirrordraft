@@ -24,9 +24,9 @@ def drafts_for_team(conn: sqlite3.Connection, team_name: str) -> list[dict]:
              SELECT DISTINCT series_id FROM grid_drafts WHERE team_name=?)
            ORDER BY series_id, game_id, seq""", (team_name,)).fetchall()
     games: dict[tuple, list] = defaultdict(list)
-    for series_id, game_id, seq, action, tn, side, char in rows:
+    for series_id, game_id, seq, action, row_team, side, char in rows:
         games[(series_id, game_id)].append(
-            {"seq": seq, "action": action, "team": tn, "side": side, "champion": char})
+            {"seq": seq, "action": action, "team": row_team, "side": side, "champion": char})
     out = []
     for (series_id, game_id), actions in sorted(games.items()):
         mine = [a for a in actions if a["team"] == team_name]

@@ -5,8 +5,9 @@
 ## The honest version
 
 MirrorDraft was designed, built, data-verified, and deployed by an AI software
-engineer (Devin, Cognition AI) working with a human director, inside JetBrains
-tooling — in about five hours of wall-clock time on the first day.
+engineer (Devin, Cognition AI) working with a human director — in about five
+hours of wall-clock time on the first day, with JetBrains tooling entering the
+workflow after the initial submission (see below for the honest sequencing).
 
 The human's role across the whole build: **eleven decisions**. Everything else —
 the data engineering, the metrics, the API, the interface, the deployment, this
@@ -58,12 +59,36 @@ document — was machine-written, with the human steering and vetoing.
 
 ## Where JetBrains fits
 
-The project is developed inside **PyCharm** (JetBrains IDE) — project
-inspection, refactoring, and the Python pipeline work — with **Junie**,
-JetBrains' coding agent, used for in-IDE iteration once the hackathon trial
-licenses arrived. The IDE isn't decorative: the multi-file restructure of the
-draft-grouping logic and the sqlite schema migrations were done through
-PyCharm's refactoring and database tooling. [Screenshots in docs/jetbrains/]
+Sequencing note, honestly: the first-day build was driven by the AI engineer
+in a shell/browser environment, not inside an IDE. An earlier draft of this
+document overstated the IDE's role in the initial build; that sentence was
+wrong and has been corrected — the correction is in the commit history,
+because this document's whole point is that claims should be checkable.
+
+After the initial submission the JetBrains workflow became real, and the
+evidence is committed rather than asserted:
+
+- **PyCharm Professional 2025.3** (30-day trial) runs the project with full
+  code intelligence — including recognizing the SQL embedded inside the
+  Python pipeline strings and validating it against the attached live schema.
+- **The Database tool window** is connected to the local GRID sqlite ingest:
+  schema introspection plus a query console executing real aggregation
+  queries against the 745-series draft dataset (Karmine Corp tops the table
+  at 1,643 draft actions — the same numbers the pipeline computes).
+- **Refactoring, not hand-editing:** the draft-grouping loop variable
+  (`tn` → `row_team` in `pipeline/gridmetrics.py`) was renamed with PyCharm's
+  in-place rename refactoring — a small change, but atomically correct across
+  usages in the way hand-editing gets wrong, and the metric outputs were
+  re-verified against the database after the refactor.
+- **The `.idea/` project configuration is committed as evidence**, as the
+  hackathon's submission guidance encourages — including
+  `.idea/dataSources.xml` and `.idea/queries/Query.sql`, the actual artifacts
+  of the IDE workflow.
+- **Junie** (the JetBrains AI coding agent) is installed in the IDE; the
+  agent-driven iteration pass is a work in progress and this section will be
+  updated when that work has actually happened — not before.
+
+[Screenshots in docs/jetbrains/]
 
 ## What we actually learned about AI-built software
 

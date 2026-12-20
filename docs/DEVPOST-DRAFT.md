@@ -25,7 +25,7 @@ Feed it a pro team's match history (official GRID event data, true pick/ban orde
 Data engineering first: 745 pro series from the official GRID feeds (zstd-compressed event streams), extracting true draft order from team-picked/team-banned events, grouped per game by timing-gap analysis and validated against the 20-actions-per-draft structure. Leaguepedia for breadth — after catching (and deleting metrics over) the fact that public datasets store picks in role order, not draft order. FastAPI backend computing deterministic metrics — entropy, concentration, pool-depth curves — React frontend, deployed with aggregate statistics only, because the GRID license forbids data redistribution and we take that seriously enough to make it architecture.
 
 ## JetBrains in the workflow
-Built inside PyCharm (JetBrains IDE) with Junie for in-IDE iteration — full story in the AI-workflow case study (repo: docs/AI-WORKFLOW.md).
+PyCharm Professional: project inspection with SQL-in-Python validation against the live schema, database tooling connected to the GRID sqlite ingest (query console + introspection), and IDE-driven refactoring of the draft-grouping logic. Junie is installed; the agent-driven iteration pass is in progress. `.idea/` config, query console artifacts, and screenshots are committed as evidence — full story in the AI-workflow case study (repo: docs/AI-WORKFLOW.md).
 
 ## Challenges
 The central one was epistemic: the most important commit in the repo *deletes* a metric, because the data behind it couldn't support it. A scouting tool that's wrong about draft order is worse than none. Second: turning zstd event feeds into per-game draft sequences when draft events interleave with thousands of gameplay events — solved with timing-gap grouping validated against known draft structure. Third: license-compliant deployment — the app ships zero raw data, only the aggregates a scouting report would publish.
@@ -34,7 +34,7 @@ The central one was epistemic: the most important commit in the repo *deletes* a
 Being unpredictable is measurable, improvable, and now — under fearless rules — decisive. Also: the league's ban patterns against you are a free mirror; most teams never look at their own reflection.
 
 ## Built with
-Python, FastAPI, React, TypeScript, SQLite, GRID open data, Leaguepedia, PyCharm, Junie, Vercel — and Devin (AI software engineer) as the primary implementer, documented in the case study.
+Python, FastAPI, React, TypeScript, SQLite, GRID open data, Leaguepedia, PyCharm, Vercel — and Devin (AI software engineer) as the primary implementer, documented in the case study.
 
 ## Links
 - Live app: https://mirrordraft.vercel.app
