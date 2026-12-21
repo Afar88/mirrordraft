@@ -20,8 +20,8 @@ def drafts_for_team(conn: sqlite3.Connection, team_name: str) -> list[dict]:
     """Every game draft involving the team, ordered, with both sides' actions."""
     rows = conn.execute(
         """SELECT series_id, game_id, seq, action, team_name, side, character
-           FROM grid_drafts WHERE series_id IN (
-             SELECT DISTINCT series_id FROM grid_drafts WHERE team_name=?)
+           FROM grid_drafts WHERE (series_id, game_id) IN (
+             SELECT DISTINCT series_id, game_id FROM grid_drafts WHERE team_name=?)
            ORDER BY series_id, game_id, seq""", (team_name,)).fetchall()
     games: dict[tuple, list] = defaultdict(list)
     for series_id, game_id, seq, action, row_team, side, char in rows:
@@ -29,10 +29,12 @@ def drafts_for_team(conn: sqlite3.Connection, team_name: str) -> list[dict]:
             {"seq": seq, "action": action, "team": row_team, "side": side, "champion": char})
     out = []
     for (series_id, game_id), actions in sorted(games.items()):
+        actions.sort(key=lambda a: a["seq"])
         mine = [a for a in actions if a["team"] == team_name]
         if not mine:
             continue
         my_side = mine[0]["side"]
+        
         out.append({
             "series_id": series_id, "game_id": game_id,
             "actions": actions,
@@ -51,7 +53,7 @@ def true_first_pick(conn: sqlite3.Connection, team_name: str) -> dict:
     firsts = []
     for g in games:
         # first pick in true draft order belonging to the team
-        picks = sorted(g["my_picks"], key=lambda a: a["seq"])
+        picks = g["my_picks"]
         if picks:
             firsts.append({"champion": picks[0]["champion"], "series": g["series_id"],
                            "game": g["game_id"], "side": g["my_side"]})
@@ -80,7 +82,7 @@ def pick_position_profile(conn: sqlite3.Connection, team_name: str) -> dict:
     positions: dict[str, list[int]] = defaultdict(list)
     counts: Counter = Counter()
     for g in games:
-        picks = sorted(g["my_picks"], key=lambda a: a["seq"])
+        picks = g["my_picks"] # these are already from drafts_for_team which sorts actions
         for i, p in enumerate(picks):
             positions[p["champion"]].append(i + 1)  # 1..5 within own pick sequence
             counts[p["champion"]] += 1
