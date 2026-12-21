@@ -84,9 +84,33 @@ evidence is committed rather than asserted:
   hackathon's submission guidance encourages — including
   `.idea/dataSources.xml` and `.idea/queries/Query.sql`, the actual artifacts
   of the IDE workflow.
-- **Junie** (the JetBrains AI coding agent) is installed in the IDE; the
-  agent-driven iteration pass is a work in progress and this section will be
-  updated when that work has actually happened — not before.
+- **Junie** (the JetBrains AI coding agent, running on the hackathon's
+  All Products Pack + AI Ultimate licenses — activation captures in
+  `docs/jetbrains/`) drove a full agent iteration on the pipeline, and it
+  earned its keep: asked to write tests for `true_first_pick` and
+  `pick_position_profile` and run them, it wrote an 86-line pytest module
+  against in-memory sqlite fixtures, then worked a write-run-fix loop
+  (each terminal command human-approved) that surfaced **two real bugs in
+  the hand-built pipeline**:
+
+  1. draft actions within a game were processed in row-return order, not
+     pick/ban sequence order — silently corrupting every position-based
+     metric on real data;
+  2. `drafts_for_team` keyed games on `series_id` alone, so a series in
+     which the team played only some games pulled the *other* games into
+     its draft history — cross-game contamination.
+
+  Both fixes are in the commit that lands the tests (`git log` — the
+  commit message names Junie as author of the work, because it was).
+  Honest footnote: the final test-expectation mismatch cost the agent
+  a long debugging loop, unresolved until it instrumented the code with
+  debug prints and saw that the *test fixture's own arithmetic* — not the
+  implementation — was wrong (partial-draft fixtures make every pick
+  slot 1-of-1). It corrected the fixture expectations, removed its debug
+  scaffolding, and finished green: 2/2 passing. The loop, the dead ends,
+  and the recovery are all visible in the session captures — we consider
+  that a more honest artifact of agent-driven development than a clean
+  transcript would be.
 
 [Screenshots in docs/jetbrains/]
 
