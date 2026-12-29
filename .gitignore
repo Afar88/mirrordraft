@@ -9,3 +9,6 @@ dist/
 
 # PyCharm user-local state (per-project config IS committed as JetBrains-usage evidence)
 .idea/workspace.xml
+video-ai-story/frames/
+video-ai-story/build/
+video-ai-story/audio/

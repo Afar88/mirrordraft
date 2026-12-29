@@ -1,0 +1,7 @@
+S1|This is the honest story of how an AI built a hackathon project in five hours — directed by a human with eleven decisions.
+S2|Step one wasn't code. It was falsification. The public match data stored picks in role order — not draft order. A trap that would have silently corrupted every metric built on it.
+S3|The AI caught it with a single impossible number — then deleted the wrong metrics rather than ship them. The highest-value commit in this repo is a deletion.
+S4|Then the real data: 745 pro series from official GRID event feeds. Thirty-seven minutes of extraction, compressed to two.
+S5|Then a second agent entered the loop. JetBrains Junie reviewed the pipeline the first AI wrote — and caught two real bugs: wrong pick ordering, and drafts leaking across games.
+S6|Its dead ends are in the session captures too. We left them in. An honest artifact beats a clean transcript.
+S7|MirrorDraft. Built by AI. Directed by a human. Verified in public.
